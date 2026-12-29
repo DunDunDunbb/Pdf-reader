@@ -174,8 +174,10 @@ type DocumentViewProps = {
   forms?: FormSource;
   /** Stays the same through edits, changes when a different file opens. */
   session?: number;
+  /** A form edit can get ahead of the document on screen. */
+  latest?: () => { doc: DocumentId } | undefined;
   /** Changes the document for a field the user filled in; rejects if it could not. Without it the fields are only shown. */
-  onFieldEdit?: (edit: Edit) => Promise<void>;
+  onFieldEdit?: (edit: Edit, started?: (doc: DocumentId) => void) => Promise<void>;
   /** The user entered a field that has scripts: they are not run. */
   onFieldScript?: () => void;
   /** Per-tab values typed into password fields: kept only in the input box, never saved (#864). */
@@ -358,6 +360,7 @@ export function DocumentView({
   formEdit,
   forms,
   session,
+  latest,
   onFieldEdit,
   onFieldScript,
   passwordFieldValues,
@@ -368,7 +371,7 @@ export function DocumentView({
   requestDelayMs = REQUEST_DELAY_MS,
   ref,
 }: DocumentViewProps) {
-  const radios = useRadioDrafts(session, doc);
+  const radios = useRadioDrafts(session, doc, latest);
   // Measured after the first commit: measuring during render would see the container before
   // siblings such as the sidebar take their space, and the first renders would use the wrong
   // scale. No page mounts until the viewport is known. (A layout effect would run before the
