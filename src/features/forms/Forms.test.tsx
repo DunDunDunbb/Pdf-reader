@@ -469,6 +469,85 @@ describe("sending values one after another (B2-09)", () => {
     expect(editing.applyEdit).toHaveBeenLastCalledWith(6, notesEdit);
   });
 
+  function holdNextEdit(editing: Awaited<ReturnType<typeof setup>>["editing"]) {
+    let finish!: () => void;
+    let fail!: (reason: unknown) => void;
+    const held = new Promise<void>((resolve, reject) => {
+      finish = resolve;
+      fail = reject;
+    });
+    const apply = editing.applyEdit.getMockImplementation()!;
+    editing.applyEdit.mockImplementationOnce(async (...args) => {
+      await held;
+      return apply(...args);
+    });
+    return { finish, fail };
+  }
+
+  it.each([
+    { control: "radio", fields: [14, 17, 14], values: ["Small", "Medium", "Small"] },
+    { control: "checkbox", fields: [11, 11, 11], values: ["Yes", "Off", "Yes"] },
+    { control: "drop-down", fields: [22, 22, 22], values: ["JP", "TW", "JP"] },
+  ])("saves the last of three rapid $control choices (#960)", async ({ control, fields, values }) => {
+    const { editing, saving, user, box } = await setup({ live: true });
+    const first = holdNextEdit(editing);
+    for (const value of values) {
+      if (control === "radio") await user.click(box(t.choice("Size", value)));
+      else if (control === "checkbox") await user.click(box("I agree"));
+      else await user.selectOptions(box("Country"), value);
+    }
+    await user.keyboard("{Control>}s{/Control}");
+    expect(editing.applyEdit).toHaveBeenCalledTimes(1);
+    expect(saving.save).not.toHaveBeenCalled();
+    await act(async () => first.finish());
+    expect(editing.applyEdit.mock.calls).toEqual(
+      values.map((value, i) => [5 + i, { kind: "setFieldValue", page: 0, field: fields[i], value }]),
+    );
+    expect(saving.save).toHaveBeenCalledWith(8);
+  });
+
+  it("ignores an older page reply between clicks and follows undo after the last choice (#960)", async () => {
+    const { editing, main, user, box, formsApi, show } = await setup({ live: true });
+    const small = box(t.choice("Size", "Small"));
+    const medium = box(t.choice("Size", "Medium"));
+    let answer!: (fields: FormField[]) => void;
+    const first = new Promise<FormField[]>((resolve) => { answer = resolve; });
+    const selected = (id: number) => FIELDS.map((each) => each.id === id ? { ...each, value: each.onValue! } : each);
+    formsApi.getPageFields.mockImplementation((doc, page) => {
+      if (page !== 0) return Promise.resolve([]);
+      return doc === 6 ? first : Promise.resolve(selected(doc === 8 ? 14 : 17));
+    });
+
+    await user.click(small);
+    show(main.doc);
+    await waitFor(() => expect(formsApi.getPageFields).toHaveBeenCalledWith(6, 0));
+    await user.click(medium);
+    await act(async () => answer(selected(14)));
+    expect(medium).toBeChecked();
+    expect(medium).toHaveFocus();
+    await user.click(small);
+    expect(editing.applyEdit).toHaveBeenLastCalledWith(7, expect.objectContaining({ field: 14, value: "Small" }));
+    show(main.doc);
+    await waitFor(() => expect(formsApi.getPageFields).toHaveBeenCalledWith(8, 0));
+    expect(small).toBeChecked();
+    show(9); // Undo restores Medium.
+    await waitFor(() => expect(medium).toBeChecked());
+    expect(small).not.toBeChecked();
+  });
+
+  it("ignores failure of an earlier click on the same radio button (#960)", async () => {
+    const { editing, user, box } = await setup({ live: true });
+    const small = box(t.choice("Size", "Small"));
+    const medium = box(t.choice("Size", "Medium"));
+    const first = holdNextEdit(editing);
+    await user.click(small);
+    await user.click(medium);
+    await user.click(small);
+    await act(async () => first.fail({ code: "invalidArgument" }));
+    expect(small).toBeChecked();
+    expect(medium).not.toBeChecked();
+  });
+
   it("waits for the document an edit made to be announced, which can come after the answer", async () => {
     const { editing, user, box } = await setup({ live: true, announceAfterMs: 100 });
     await user.selectOptions(box("Country"), "JP");
