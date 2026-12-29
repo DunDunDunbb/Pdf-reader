@@ -3418,6 +3418,7 @@ export function ReaderShell({
                       onToolDone={() => setTool(null)}
                       formEdit={formEditSession}
                       forms={formSource}
+                      session={document_.session}
                       onFieldEdit={fillForms ? editField : undefined}
                       onFieldScript={() => showHint(strings.forms.scriptNotRun)}
                       passwordFieldValues={passwordFieldValues}

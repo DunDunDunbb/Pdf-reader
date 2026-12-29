@@ -6,6 +6,7 @@
 
 import { useEffect, useId, useRef, useState, type ChangeEvent, type CSSProperties, type KeyboardEvent } from "react";
 
+import type { RadioDrafts } from "@/features/forms/radioDrafts";
 import type { FormSource } from "@/features/forms/source";
 import type { PageSize, Rotation } from "@/features/shell/model";
 import { rectToBox, type PageBox } from "@/features/viewer/layout";
@@ -27,6 +28,7 @@ function useDraft(server: string) {
 }
 
 type PageFieldsProps = {
+  radios: RadioDrafts;
   source: FormSource;
   doc: DocumentId;
   index: number;
@@ -52,6 +54,7 @@ type PageFieldsProps = {
 };
 
 export function PageFields({
+  radios,
   source,
   doc,
   index,
@@ -70,14 +73,16 @@ export function PageFields({
 }: PageFieldsProps) {
   // The fields of the last document that answered: an edit gives the document a new id, and the
   // box the user is in must stay where it is until the new list arrives.
-  const [fields, setFields] = useState<FormField[]>([]);
+  const { snapshot } = radios;
+  const [pageFields, setPageFields] = useState<{ fields: FormField[]; snapshot: RadioDrafts["snapshot"] } | null>(null);
 
   useEffect(() => {
     let current = true;
     const load = () =>
       source.fields(doc, index).then(
-        (answer) => {
-          if (current) setFields(answer);
+        (fields) => {
+          // Pages of a group may answer at different times. Each keeps its own snapshot.
+          if (current) setPageFields({ fields, snapshot });
         },
         // No fields is better than an error for what is only an aid: the page is still there.
         () => {},
@@ -89,16 +94,16 @@ export function PageFields({
       current = false;
       window.clearTimeout(timer);
     };
-  }, [source, doc, index, delayMs]);
+  }, [source, doc, index, delayMs, snapshot]);
 
-  if (fields.length === 0) return null;
+  if (!pageFields || pageFields.fields.length === 0) return null;
   return (
     <div
       data-page-fields={index + 1}
       className="pointer-events-none absolute"
       style={{ top: box.top, left, width: box.width, height: box.height }}
     >
-      {fields.map((field) => {
+      {pageFields.fields.map((field) => {
         const area = rectToBox(field.rect, page, rotation, box);
         // About two thirds of the field's height, as a form's own text is, within reason.
         const shown = area.height / Math.max(field.rect.y1 - field.rect.y0, 1);
@@ -107,6 +112,8 @@ export function PageFields({
           <FieldControl
             key={field.id}
             field={field}
+            radioChoice={radios.draft(field, pageFields.snapshot)}
+            chooseRadio={radios.choose}
             style={{ left: area.left, top: area.top, width: area.width, height: area.height, fontSize }}
             allowed={allowed}
             commit={(value) =>
@@ -125,6 +132,8 @@ export function PageFields({
 }
 
 type ControlProps = {
+  radioChoice?: number;
+  chooseRadio: RadioDrafts["choose"];
   field: FormField;
   style: CSSProperties;
   allowed: boolean;
@@ -270,10 +279,10 @@ function TextControl({
 }
 
 /** A check box or a radio button: sent at once. */
-function ButtonControl({ field, style, allowed, commit, onScript }: ControlProps) {
+function ButtonControl({ field, style, allowed, commit, onScript, radioChoice, chooseRadio }: ControlProps) {
   const { shown, edit, clear } = useDraft(field.value);
   const on = field.onValue ?? "";
-  const checked = on !== "" && shown === on;
+  const checked = radioChoice !== undefined ? radioChoice === field.id : on !== "" && shown === on;
   const named = describe(field, allowed);
   // Every button of a group has the group's name: each says which choice it is.
   if (field.kind === "radio" && on !== "") {
@@ -292,7 +301,11 @@ function ButtonControl({ field, style, allowed, commit, onScript }: ControlProps
       onFocus={() => field.hasScript && onScript()}
       onChange={() => {
         // A radio button is only turned on; a check box is turned either way.
-        const next = field.kind === "radio" || !checked ? on : "Off";
+        if (field.kind === "radio") {
+          chooseRadio(field, commit(on));
+          return;
+        }
+        const next = checked ? "Off" : on;
         edit(next);
         commit(next).catch(clear);
       }}

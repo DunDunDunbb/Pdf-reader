@@ -53,6 +53,7 @@ import type { AnnotationsApi, AnnotationSource } from "@/features/annotations/so
 import { DetectedFieldsOverlay } from "@/features/forms/DetectedFields";
 import { PageEditableFields, type FormEditSession } from "@/features/forms/PageEditableFields";
 import { PageFields } from "@/features/forms/PageFields";
+import { useRadioDrafts } from "@/features/forms/radioDrafts";
 import type { FormSource } from "@/features/forms/source";
 import { linkHoverText } from "@/features/links/text";
 import type { LinkSource } from "@/features/links/source";
@@ -171,6 +172,8 @@ type DocumentViewProps = {
   onAnnotationEdit?: (edit: Edit) => void;
   /** Where the pages' form fields come from (B2-09); without it (demo data) pages have none. */
   forms?: FormSource;
+  /** Stays the same through edits, changes when a different file opens. */
+  session?: number;
   /** Changes the document for a field the user filled in; rejects if it could not. Without it the fields are only shown. */
   onFieldEdit?: (edit: Edit) => Promise<void>;
   /** The user entered a field that has scripts: they are not run. */
@@ -354,6 +357,7 @@ export function DocumentView({
   onToolDone,
   formEdit,
   forms,
+  session,
   onFieldEdit,
   onFieldScript,
   passwordFieldValues,
@@ -364,6 +368,7 @@ export function DocumentView({
   requestDelayMs = REQUEST_DELAY_MS,
   ref,
 }: DocumentViewProps) {
+  const radios = useRadioDrafts(session, doc);
   // Measured after the first commit: measuring during render would see the container before
   // siblings such as the sidebar take their space, and the first renders would use the wrong
   // scale. No page mounts until the viewport is known. (A layout effect would run before the
@@ -1135,6 +1140,7 @@ export function DocumentView({
       } else {
         slots.push(
           <PageFields
+            radios={radios}
             key={`fields-${index}`}
             source={forms}
             doc={doc}
